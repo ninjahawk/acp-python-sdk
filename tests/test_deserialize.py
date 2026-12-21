@@ -9,6 +9,7 @@ from acp import WIRE_VALIDATION_CONTEXT, validate_wire, validate_wire_json
 from acp.experimental import v2
 from acp.schema import (
     AvailableCommandInput,
+    CumulativeUsage,
     HttpHeader,
     HttpMcpServer,
     InitializeRequest,
@@ -16,11 +17,17 @@ from acp.schema import (
     McpServerHttp,
     MessageMcpResponse,
     NewSessionRequest,
+    QuotaMeter,
+    QuotaPool,
+    QuotaStatusResponse,
+    QuotaStatusUpdateNotification,
     SessionNotification,
     TextContentBlock,
     ToolCallLocation,
     ToolCallProgress,
     ToolCallUpdate,
+    Usage,
+    UsageUpdate,
     WriteTextFileRequest,
 )
 
@@ -318,3 +325,82 @@ async def test_sdk_incoming_boundaries_salvage_wire_payloads() -> None:
     assert len(received_v2) == 1
     assert received_v2[0].error is None
     assert "field_meta" not in received_v2[0].model_fields_set
+
+
+def test_quota_and_usage_lenient_wire_vs_strict_constructor() -> None:
+    # Wire deserialization skips invalid pools/meters and salvages bad optional fields.
+    response = validate_wire(
+        QuotaStatusResponse,
+        {
+            "pools": [
+                {"bogus": True},
+                {
+                    "poolId": "plan",
+                    "url": "not-a-uri",
+                    "meters": [
+                        {"bogus": True},
+                        {"meterId": "5h", "resetsAt": "not-a-date", "usedPercent": "bad"},
+                    ],
+                },
+            ]
+        },
+    )
+    assert len(response.pools) == 1
+    assert response.pools[0].url is None
+    assert len(response.pools[0].meters) == 1
+    assert response.pools[0].meters[0].resets_at is None
+    assert response.pools[0].meters[0].used_percent is None
+
+    notification = validate_wire(
+        QuotaStatusUpdateNotification,
+        {"pools": [{"bogus": True}, {"poolId": "p", "meters": []}]},
+    )
+    assert [p.pool_id for p in notification.pools] == ["p"]
+
+    # Local construction and bare model_validate reject invalid fields and invalid list items.
+    with pytest.raises(ValidationError):
+        QuotaPool(pool_id="plan", url="not-a-uri", meters=[])  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        QuotaMeter(meter_id="5h", resets_at="not-a-date")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        QuotaStatusResponse(pools=[{"bogus": True}])  # type: ignore[list-item]
+    with pytest.raises(ValidationError):
+        QuotaStatusResponse.model_validate({"pools": [{"bogus": True}]})
+    with pytest.raises(ValidationError):
+        Usage(total_tokens=10, input_tokens=-1)
+    with pytest.raises(ValidationError):
+        CumulativeUsage(total_tokens=10, models=[{"bogus": True}])  # type: ignore[list-item]
+
+    # Malformed cumulativeUsage on the wire is salvaged AND removed from model_fields_set,
+    # while explicit null remains in model_fields_set and serializes as null.
+    salvaged_usage = validate_wire(Usage, {"totalTokens": 10, "inputTokens": -1, "outputTokens": "bad"})
+    assert salvaged_usage.total_tokens == 10
+    assert salvaged_usage.input_tokens is None
+    assert salvaged_usage.output_tokens is None
+    assert "input_tokens" not in salvaged_usage.model_fields_set
+
+    salvaged_update = validate_wire(
+        UsageUpdate,
+        {
+            "sessionUpdate": "usage_update",
+            "used": 10,
+            "size": 100,
+            "cumulativeUsage": {"bad": 1},
+        },
+    )
+    assert salvaged_update.cumulative_usage is None
+    assert "cumulative_usage" not in salvaged_update.model_fields_set
+    assert "cumulativeUsage" not in salvaged_update.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    cleared_update = validate_wire(
+        UsageUpdate,
+        {
+            "sessionUpdate": "usage_update",
+            "used": 10,
+            "size": 100,
+            "cumulativeUsage": None,
+        },
+    )
+    assert cleared_update.cumulative_usage is None
+    assert "cumulative_usage" in cleared_update.model_fields_set
+    assert cleared_update.model_dump(mode="json", by_alias=True, exclude_none=True)["cumulativeUsage"] is None
