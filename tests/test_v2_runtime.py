@@ -647,9 +647,12 @@ def test_v2_public_entry_point_is_explicit() -> None:
         "AgentSideConnection",
         "ClientSideConnection",
         "PROTOCOL_VERSION",
+        "WIRE_VALIDATION_CONTEXT",
         "connect_to_agent",
         "run_agent",
         "schema",
+        "validate_wire",
+        "validate_wire_json",
     }
     assert "InitializeRequest" not in v2.__all__
 

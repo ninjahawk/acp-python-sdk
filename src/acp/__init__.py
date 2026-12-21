@@ -1,6 +1,11 @@
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
+from ._deserialize import (
+    WIRE_VALIDATION_CONTEXT,
+    validate_wire,
+    validate_wire_json,
+)
 from .core import (
     Agent,
     Client,
@@ -119,6 +124,7 @@ __all__ = [  # noqa: RUF022
     "PROTOCOL_VERSION",
     "AGENT_METHODS",
     "CLIENT_METHODS",
+    "WIRE_VALIDATION_CONTEXT",
     # types
     "DeleteSessionRequest",
     "DeleteSessionResponse",
@@ -205,6 +211,8 @@ __all__ = [  # noqa: RUF022
     "RequestError",
     "Agent",
     "Client",
+    "validate_wire",
+    "validate_wire_json",
     # stdio helper
     "stdio_streams",
     "spawn_stdio_connection",

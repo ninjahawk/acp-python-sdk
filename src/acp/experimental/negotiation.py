@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from acp import meta as v1_meta
 from acp import schema as v1_schema
+from acp._deserialize import validate_wire
 from acp.agent.connection import AgentSideConnection as V1AgentSideConnection
 from acp.connection import Connection, MethodHandler
 from acp.exceptions import RequestError
@@ -40,20 +41,20 @@ def _v2_initialize_to_v1(request: v2.schema.InitializeRequest) -> v1_schema.Init
         auth = request.capabilities.auth
         if auth is not None and auth.terminal is not None:
             raw_caps["auth"]["terminal"] = True
-        capabilities = v1_schema.ClientCapabilities.model_validate(raw_caps)
+        capabilities = validate_wire(v1_schema.ClientCapabilities, raw_caps)
     return v1_schema.InitializeRequest(
         protocol_version=v1_meta.PROTOCOL_VERSION,
         client_capabilities=capabilities,
-        client_info=v1_schema.Implementation.model_validate(_dump(request.info)),
+        client_info=validate_wire(v1_schema.Implementation, _dump(request.info)),
         field_meta=request.field_meta,
     )
 
 
 def _normalize_v1_initialize(params: Any, requested_version: int) -> dict[str, Any]:
     if requested_version >= v2.PROTOCOL_VERSION:
-        request = v2.schema.InitializeRequest.model_validate(params)
+        request = validate_wire(v2.schema.InitializeRequest, params)
         return _dump(_v2_initialize_to_v1(request))
-    request = v1_schema.InitializeRequest.model_validate(params)
+    request = validate_wire(v1_schema.InitializeRequest, params)
     request.protocol_version = v1_meta.PROTOCOL_VERSION
     return _dump(request)
 

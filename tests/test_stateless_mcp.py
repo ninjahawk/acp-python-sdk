@@ -8,6 +8,7 @@ import pytest_asyncio
 from pydantic import TypeAdapter, ValidationError
 
 from acp import schema as v1_schema
+from acp import validate_wire
 from acp._transport import memory_transport_pair
 from acp.agent.connection import AgentSideConnection
 from acp.client.connection import ClientSideConnection
@@ -27,12 +28,15 @@ def schema(request):
     "result", [None, False, 0, "text", [None], {"resultType": "input_required", "requestState": {"opaque": None}}]
 )
 def test_result_carrier_preserves_opaque_json_and_prefers_result(schema, result):
-    carrier = TypeAdapter(schema.MessageMcpResponse).validate_python({
-        "result": result,
-        "error": {"code": -32000, "message": "ignored"},
-        "unknown": True,
-        "_meta": "invalid",
-    })
+    carrier = validate_wire(
+        schema.MessageMcpResponse,
+        {
+            "result": result,
+            "error": {"code": -32000, "message": "ignored"},
+            "unknown": True,
+            "_meta": "invalid",
+        },
+    )
     assert isinstance(carrier, schema.McpResultResponse)
     assert carrier.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_unset=True) == {"result": result}
 
